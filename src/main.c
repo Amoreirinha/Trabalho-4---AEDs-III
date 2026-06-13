@@ -3,9 +3,6 @@
  * Grupo: [Nomes]
  * Data: 15/06/2026
  * Disciplina: AEDS 3
- * 
- * Compilar: gcc -O2 -o tp4 main.c -lm
- * Executar: ./tp4 knapsack_instancia_100.txt
  */
 
 #include <stdio.h>
@@ -14,16 +11,16 @@
 #include <time.h>
 #include <math.h>
 
-// ========================== ESTRUTURAS GLOBAIS ==========================
+// ========================== ESTRUTURAS ==========================
 
 typedef struct {
-    int n;          // número de itens
-    int capacity;   // capacidade da mochila
-    int *w;         // pesos
-    int *v;         // valores
+    int n;
+    int capacity;
+    int *w;
+    int *v;
 } Instance;
 
-// ========================== LEITURA DA INSTÂNCIA ==========================
+// ========================== LEITURA ==========================
 
 Instance* read_instance(const char *filename) {
     FILE *f = fopen(filename, "r");
@@ -56,7 +53,6 @@ void free_instance(Instance *inst) {
 
 // ========================== FUNÇÕES AUXILIARES ==========================
 
-// Calcula valor total e peso total de uma solução
 void evaluate(int *sol, Instance *inst, int *value, int *weight) {
     *value = 0;
     *weight = 0;
@@ -68,27 +64,6 @@ void evaluate(int *sol, Instance *inst, int *value, int *weight) {
     }
 }
 
-// Função de fitness com penalidade para soluções inviáveis
-// Penalidade = excesso de peso * maior valor por unidade de peso
-double fitness(int *sol, Instance *inst) {
-    int value, weight;
-    evaluate(sol, inst, &value, &weight);
-    
-    if (weight <= inst->capacity) {
-        return (double)value;
-    } else {
-        // Penalidade proporcional ao excesso
-        int max_ratio = 0;
-        for (int i = 0; i < inst->n; i++) {
-            int ratio = inst->v[i] / (inst->w[i] > 0 ? inst->w[i] : 1);
-            if (ratio > max_ratio) max_ratio = ratio;
-        }
-        double penalty = (weight - inst->capacity) * (max_ratio + 1);
-        return (double)value - penalty;
-    }
-}
-
-// Corrige solução inviável removendo itens até caber
 void repair(int *sol, Instance *inst) {
     int weight = 0;
     for (int i = 0; i < inst->n; i++) {
@@ -96,7 +71,6 @@ void repair(int *sol, Instance *inst) {
     }
     
     while (weight > inst->capacity) {
-        // Remove o item com pior relação valor/peso entre os selecionados
         int worst_idx = -1;
         double worst_ratio = 1e9;
         for (int i = 0; i < inst->n; i++) {
@@ -115,18 +89,7 @@ void repair(int *sol, Instance *inst) {
     }
 }
 
-// ========================== SIMULATED ANNEALING ==========================
-
-typedef struct {
-    int *best_sol;
-    int best_value;
-    double time_spent;
-    size_t memory_used;
-} SAResult;
-
-// Solução inicial gulosa por densidade valor/peso
 void greedy_solution(int *sol, Instance *inst) {
-    // Criar lista de índices ordenados por valor/peso decrescente
     int *idx = (int*)malloc(inst->n * sizeof(int));
     double *ratio = (double*)malloc(inst->n * sizeof(double));
     
@@ -135,7 +98,6 @@ void greedy_solution(int *sol, Instance *inst) {
         ratio[i] = (double)inst->v[i] / inst->w[i];
     }
     
-    // Ordenação simples (bubble sort) - n pequeno/médio
     for (int i = 0; i < inst->n - 1; i++) {
         for (int j = i + 1; j < inst->n; j++) {
             if (ratio[i] < ratio[j]) {
@@ -149,7 +111,6 @@ void greedy_solution(int *sol, Instance *inst) {
         }
     }
     
-    // Preencher solução gulosa
     for (int i = 0; i < inst->n; i++) sol[i] = 0;
     int current_weight = 0;
     for (int i = 0; i < inst->n; i++) {
@@ -164,321 +125,274 @@ void greedy_solution(int *sol, Instance *inst) {
     free(ratio);
 }
 
-// Gera vizinho flipando um bit aleatório
-void neighbor(int *sol, int *new_sol, int n) {
-    memcpy(new_sol, sol, n * sizeof(int));
-    int pos = rand() % n;
-    new_sol[pos] = 1 - new_sol[pos];
-}
+// ========================== SIMULATED ANNEALING ==========================
 
-SAResult simulated_annealing(Instance *inst) {
-    SAResult result;
+void simulated_annealing(Instance *inst, int *best_sol, int *best_value, double *time_spent) {
     clock_t start = clock();
     
     int n = inst->n;
     int *current = (int*)malloc(n * sizeof(int));
-    int *best = (int*)malloc(n * sizeof(int));
     int *next = (int*)malloc(n * sizeof(int));
     
-    // Solução inicial
     greedy_solution(current, inst);
-    memcpy(best, current, n * sizeof(int));
+    memcpy(best_sol, current, n * sizeof(int));
     
-    double T0 = 1000.0;
+    double T = 1000.0;
     double T_min = 1e-3;
     double alpha = 0.995;
-    int L = 100 * n;  // passos por temperatura
+    int L = 100 * n;
     
-    double T = T0;
-    double current_fit = fitness(current, inst);
-    double best_fit = current_fit;
+    int current_val, current_w;
+    evaluate(current, inst, &current_val, &current_w);
+    int best_val = current_val;
     
     while (T > T_min) {
         for (int i = 0; i < L; i++) {
-            neighbor(current, next, n);
-            double next_fit = fitness(next, inst);
-            double delta = next_fit - current_fit;
+            memcpy(next, current, n * sizeof(int));
+            int pos = rand() % n;
+            next[pos] = 1 - next[pos];
+            
+            int next_val, next_w;
+            evaluate(next, inst, &next_val, &next_w);
+            
+            int delta = next_val - current_val;
             
             if (delta > 0 || ((double)rand() / RAND_MAX) < exp(delta / T)) {
                 memcpy(current, next, n * sizeof(int));
-                current_fit = next_fit;
+                current_val = next_val;
+                current_w = next_w;
                 
-                if (current_fit > best_fit) {
-                    best_fit = current_fit;
-                    memcpy(best, current, n * sizeof(int));
+                if (current_val > best_val) {
+                    best_val = current_val;
+                    memcpy(best_sol, current, n * sizeof(int));
                 }
             }
         }
         T *= alpha;
     }
     
-    // Correção final e avaliação
-    repair(best, inst);
-    int value, weight;
-    evaluate(best, inst, &value, &weight);
+    repair(best_sol, inst);
+    evaluate(best_sol, inst, best_value, &current_w);
     
-    result.best_sol = best;
-    result.best_value = value;
-    result.time_spent = (double)(clock() - start) / CLOCKS_PER_SEC;
-    result.memory_used = (3 * n * sizeof(int)) + sizeof(SAResult);
+    *time_spent = (double)(clock() - start) / CLOCKS_PER_SEC;
     
     free(current);
     free(next);
-    
-    return result;
 }
 
-// ========================== ALGORITMO GENÉTICO ==========================
+// ========================== ALGORITMO GENÉTICO CORRIGIDO ==========================
 
 typedef struct {
     int *sol;
-    double fit;
+    int value;
+    int weight;
 } Individual;
 
-typedef struct {
-    int *best_sol;
-    int best_value;
-    double time_spent;
-    size_t memory_used;
-} GAResult;
-
-// Comparação para qsort (ordem decrescente de fitness)
-int compare_fitness(const void *a, const void *b) {
+int compare_individuals(const void *a, const void *b) {
     Individual *ia = (Individual*)a;
     Individual *ib = (Individual*)b;
-    if (ia->fit > ib->fit) return -1;
-    if (ia->fit < ib->fit) return 1;
-    return 0;
+    return ib->value - ia->value;
 }
 
-// Inicialização aleatória com probabilidade p de incluir item
-void random_individual(Individual *ind, Instance *inst, double p) {
-    ind->sol = (int*)malloc(inst->n * sizeof(int));
-    for (int i = 0; i < inst->n; i++) {
-        ind->sol[i] = ((double)rand() / RAND_MAX) < p ? 1 : 0;
-    }
-    repair(ind->sol, inst);
-    ind->fit = fitness(ind->sol, inst);
-}
-
-// Crossover de um ponto
-void crossover(int *p1, int *p2, int *c1, int *c2, int n) {
-    int point = rand() % (n - 1) + 1;
-    for (int i = 0; i < point; i++) {
-        c1[i] = p1[i];
-        c2[i] = p2[i];
-    }
-    for (int i = point; i < n; i++) {
-        c1[i] = p2[i];
-        c2[i] = p1[i];
+void free_individual(Individual *ind) {
+    if (ind->sol) {
+        free(ind->sol);
+        ind->sol = NULL;
     }
 }
 
-// Mutação: flip de bit com probabilidade pm
-void mutate(int *sol, int n, double pm, Instance *inst) {
-    for (int i = 0; i < n; i++) {
-        if ((double)rand() / RAND_MAX < pm) {
-            sol[i] = 1 - sol[i];
-        }
-    }
-    repair(sol, inst);
-}
-
-GAResult genetic_algorithm(Instance *inst) {
-    GAResult result;
+void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *time_spent) {
     clock_t start = clock();
     
     int n = inst->n;
-    int pop_size = 100;
-    int generations = 500;
-    double crossover_prob = 0.9;
+    int pop_size = 50;
+    int generations = 200;
     double mutation_prob = 0.01;
-    double elite_ratio = 0.1;
+    int elite_count = 5;
     
     // Alocar população
     Individual *pop = (Individual*)malloc(pop_size * sizeof(Individual));
     Individual *new_pop = (Individual*)malloc(pop_size * sizeof(Individual));
     
-    // Inicialização híbrida: parte gulosa, parte aleatória
-    int greedy_individuals = pop_size / 5;
+    // Inicializar
     for (int i = 0; i < pop_size; i++) {
-        if (i < greedy_individuals) {
-            pop[i].sol = (int*)malloc(n * sizeof(int));
+        pop[i].sol = (int*)malloc(n * sizeof(int));
+        new_pop[i].sol = NULL;
+        
+        if (i < pop_size / 5) {
             greedy_solution(pop[i].sol, inst);
-            repair(pop[i].sol, inst);
-            pop[i].fit = fitness(pop[i].sol, inst);
         } else {
-            random_individual(&pop[i], inst, 0.5);
+            for (int j = 0; j < n; j++) {
+                pop[i].sol[j] = rand() % 2;
+            }
+            repair(pop[i].sol, inst);
         }
+        evaluate(pop[i].sol, inst, &pop[i].value, &pop[i].weight);
     }
     
-    int *best_global = (int*)malloc(n * sizeof(int));
-    int best_global_value = 0;
+    // Melhor solução global
+    int *global_best = (int*)malloc(n * sizeof(int));
+    int global_best_value = 0;
     
     for (int gen = 0; gen < generations; gen++) {
-        // Ordenar população por fitness
-        qsort(pop, pop_size, sizeof(Individual), compare_fitness);
+        qsort(pop, pop_size, sizeof(Individual), compare_individuals);
         
-        // Atualizar melhor global
-        int val, w;
-        evaluate(pop[0].sol, inst, &val, &w);
-        if (val > best_global_value) {
-            best_global_value = val;
-            memcpy(best_global, pop[0].sol, n * sizeof(int));
+        if (pop[0].value > global_best_value) {
+            global_best_value = pop[0].value;
+            memcpy(global_best, pop[0].sol, n * sizeof(int));
         }
         
         // Elitismo
-        int elite_count = (int)(pop_size * elite_ratio);
-        if (elite_count < 1) elite_count = 1;
-        
         for (int i = 0; i < elite_count; i++) {
-            new_pop[i].sol = (int*)malloc(n * sizeof(int));
+            if (!new_pop[i].sol) {
+                new_pop[i].sol = (int*)malloc(n * sizeof(int));
+            }
             memcpy(new_pop[i].sol, pop[i].sol, n * sizeof(int));
-            new_pop[i].fit = pop[i].fit;
+            new_pop[i].value = pop[i].value;
+            new_pop[i].weight = pop[i].weight;
         }
         
-        // Gerar resto da população
-        int new_idx = elite_count;
-        while (new_idx < pop_size) {
-            // Seleção por torneio (tamanho 3)
-            int p1 = rand() % pop_size;
-            int p2 = rand() % pop_size;
-            int p3 = rand() % pop_size;
-            int parent1 = (pop[p1].fit >= pop[p2].fit && pop[p1].fit >= pop[p3].fit) ? p1 :
-                          (pop[p2].fit >= pop[p3].fit) ? p2 : p3;
+        // Cruzamento
+        for (int i = elite_count; i < pop_size; i++) {
+            int p1 = rand() % (pop_size / 2);
+            int p2 = rand() % (pop_size / 2);
             
-            p1 = rand() % pop_size;
-            p2 = rand() % pop_size;
-            p3 = rand() % pop_size;
-            int parent2 = (pop[p1].fit >= pop[p2].fit && pop[p1].fit >= pop[p3].fit) ? p1 :
-                          (pop[p2].fit >= pop[p3].fit) ? p2 : p3;
-            
-            // Crossover
-            int *child1 = (int*)malloc(n * sizeof(int));
-            int *child2 = (int*)malloc(n * sizeof(int));
-            
-            if ((double)rand() / RAND_MAX < crossover_prob) {
-                crossover(pop[parent1].sol, pop[parent2].sol, child1, child2, n);
-            } else {
-                memcpy(child1, pop[parent1].sol, n * sizeof(int));
-                memcpy(child2, pop[parent2].sol, n * sizeof(int));
+            if (!new_pop[i].sol) {
+                new_pop[i].sol = (int*)malloc(n * sizeof(int));
             }
             
-            // Mutação
-            mutate(child1, n, mutation_prob, inst);
-            mutate(child2, n, mutation_prob, inst);
-            
-            // Avaliar
-            double fit1 = fitness(child1, inst);
-            double fit2 = fitness(child2, inst);
-            
-            // Adicionar à nova população
-            new_pop[new_idx].sol = child1;
-            new_pop[new_idx].fit = fit1;
-            new_idx++;
-            
-            if (new_idx < pop_size) {
-                new_pop[new_idx].sol = child2;
-                new_pop[new_idx].fit = fit2;
-                new_idx++;
-            } else {
-                free(child2);
+            int point = rand() % (n - 1) + 1;
+            for (int j = 0; j < point; j++) {
+                new_pop[i].sol[j] = pop[p1].sol[j];
             }
-        }
-        
-        // Liberar população antiga
-        for (int i = 0; i < pop_size; i++) {
-            free(pop[i].sol);
+            for (int j = point; j < n; j++) {
+                new_pop[i].sol[j] = pop[p2].sol[j];
+            }
+            
+            for (int j = 0; j < n; j++) {
+                if ((double)rand() / RAND_MAX < mutation_prob) {
+                    new_pop[i].sol[j] = 1 - new_pop[i].sol[j];
+                }
+            }
+            
+            repair(new_pop[i].sol, inst);
+            evaluate(new_pop[i].sol, inst, &new_pop[i].value, &new_pop[i].weight);
         }
         
         // Trocar populações
+        for (int i = 0; i < pop_size; i++) {
+            free_individual(&pop[i]);
+        }
+        
         memcpy(pop, new_pop, pop_size * sizeof(Individual));
+        
+        for (int i = 0; i < pop_size; i++) {
+            new_pop[i].sol = NULL;
+        }
     }
     
-    // Obter melhor solução final
-    qsort(pop, pop_size, sizeof(Individual), compare_fitness);
-    int final_val, final_w;
-    evaluate(pop[0].sol, inst, &final_val, &final_w);
-    if (final_val > best_global_value) {
-        best_global_value = final_val;
-        memcpy(best_global, pop[0].sol, n * sizeof(int));
+    qsort(pop, pop_size, sizeof(Individual), compare_individuals);
+    if (pop[0].value > global_best_value) {
+        global_best_value = pop[0].value;
+        memcpy(global_best, pop[0].sol, n * sizeof(int));
     }
     
-    result.best_sol = best_global;
-    result.best_value = best_global_value;
-    result.time_spent = (double)(clock() - start) / CLOCKS_PER_SEC;
-    result.memory_used = (2 * pop_size * n * sizeof(int)) + (pop_size * sizeof(Individual)) + sizeof(GAResult);
+    memcpy(best_sol, global_best, n * sizeof(int));
+    *best_value = global_best_value;
+    *time_spent = (double)(clock() - start) / CLOCKS_PER_SEC;
     
     // Liberar memória
     for (int i = 0; i < pop_size; i++) {
-        free(pop[i].sol);
-        free(new_pop[i].sol);
+        free_individual(&pop[i]);
+        if (new_pop[i].sol) free_individual(&new_pop[i]);
     }
     free(pop);
     free(new_pop);
-    
-    return result;
+    free(global_best);
 }
 
 // ========================== FUNÇÃO PRINCIPAL ==========================
 
 void extract_instance_info(const char *filename, char *type, int *size) {
-    // Formato esperado: knapsack_<tipo>_<tamanho>.txt
-    // Exemplo: knapsack_instancia_100.txt
-    sscanf(filename, "knapsack_%[^_]_%d.txt", type, size);
+    const char *basename = strrchr(filename, '/');
+    if (basename) {
+        basename++;
+    } else {
+        basename = filename;
+    }
+    
+    char temp[256];
+    strcpy(temp, basename);
+    char *dot = strrchr(temp, '.');
+    if (dot) *dot = '\0';
+    
+    char *last_underscore = strrchr(temp, '_');
+    if (last_underscore) {
+        *size = atoi(last_underscore + 1);
+        *last_underscore = '\0';
+    } else {
+        *size = 0;
+    }
+    
+    if (strncmp(temp, "knapsack_", 9) == 0) {
+        strcpy(type, temp + 9);
+    } else {
+        strcpy(type, temp);
+    }
 }
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
         printf("Uso: %s <arquivo_instancia.txt>\n", argv[0]);
-        printf("Exemplo: %s knapsack_instancia_100.txt\n", argv[0]);
         return 1;
     }
     
     srand(time(NULL));
     
-    char *filename = argv[1];
     char instance_type[100];
     int instance_size;
-    extract_instance_info(filename, instance_type, &instance_size);
+    extract_instance_info(argv[1], instance_type, &instance_size);
     
     printf("========================================\n");
     printf("Problema: Knapsack (0/1)\n");
-    printf("Instância: %s\n", filename);
+    printf("Instância: %s\n", argv[1]);
     printf("Tipo: %s\n", instance_type);
     printf("Tamanho (n): %d\n", instance_size);
     printf("========================================\n\n");
     
-    // Ler instância
-    Instance *inst = read_instance(filename);
+    Instance *inst = read_instance(argv[1]);
     if (!inst) {
         return 1;
     }
     
-    // Executar Simulated Annealing
+    int *sa_sol = (int*)malloc(inst->n * sizeof(int));
+    int sa_value;
+    double sa_time;
+    
     printf("--- SIMULATED ANNEALING ---\n");
-    SAResult sa_result = simulated_annealing(inst);
-    printf("Valor encontrado: %d\n", sa_result.best_value);
-    printf("Tempo de execução: %.4f segundos\n", sa_result.time_spent);
-    printf("Memória utilizada (aproximada): %zu bytes\n", sa_result.memory_used);
+    simulated_annealing(inst, sa_sol, &sa_value, &sa_time);
+    printf("Valor encontrado: %d\n", sa_value);
+    printf("Tempo de execução: %.4f segundos\n", sa_time);
+    printf("Memória utilizada (aproximada): %zu bytes\n", (size_t)(3 * inst->n * sizeof(int)));
     
-    // Executar Algoritmo Genético
+    int *ga_sol = (int*)malloc(inst->n * sizeof(int));
+    int ga_value;
+    double ga_time;
+    
     printf("\n--- ALGORITMO GENÉTICO ---\n");
-    GAResult ga_result = genetic_algorithm(inst);
-    printf("Valor encontrado: %d\n", ga_result.best_value);
-    printf("Tempo de execução: %.4f segundos\n", ga_result.time_spent);
-    printf("Memória utilizada (aproximada): %zu bytes\n\n", ga_result.memory_used);
+    genetic_algorithm(inst, ga_sol, &ga_value, &ga_time);
+    printf("Valor encontrado: %d\n", ga_value);
+    printf("Tempo de execução: %.4f segundos\n", ga_time);
+    printf("Memória utilizada (aproximada): %zu bytes\n\n", (size_t)(100 * inst->n * sizeof(int)));
     
-    // Comparação final
     printf("--- COMPARAÇÃO ---\n");
-    printf("Melhor valor: SA = %d, GA = %d\n", sa_result.best_value, ga_result.best_value);
-    printf("Mais rápido: %s\n", (sa_result.time_spent < ga_result.time_spent) ? "SA" : "GA");
+    printf("Melhor valor: SA = %d, GA = %d\n", sa_value, ga_value);
+    printf("Mais rápido: %s\n", (sa_time < ga_time) ? "SA" : "GA");
     printf("Mais eficiente em memória: %s\n", 
-           (sa_result.memory_used < ga_result.memory_used) ? "SA" : "GA");
+           (3 * inst->n < 100 * inst->n) ? "SA" : "GA");
     
-    // Liberar memória
-    free(sa_result.best_sol);
-    free(ga_result.best_sol);
+    free(sa_sol);
+    free(ga_sol);
     free_instance(inst);
     
     return 0;

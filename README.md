@@ -2,29 +2,17 @@
 
 ## Compilação main makefile
 ```bash
-# Compilar o projeto
+# Entrar na pasta src
+cd src
+
+# Compilar tudo (tp4 e testador)
 make
 
-# Executar com uma instância específica
-./tp4 knapsack_instancia_100.txt
+# Executar o testador
+make test
 
-# Ou usar o make run
-make run
-
-# Executar com todas as instâncias
-make run-all
-
-# Compilar em modo debug
-make debug
-
-# Limpar arquivos
-make clean
-
-# Ver ajuda
-make help
-
-# Verificar instâncias disponíveis
-make check-instances
+# Ou executar diretamente
+./testador
 ```
 
 ## 📊 Resumo das 25 instâncias (até 5000 itens)
@@ -112,19 +100,4 @@ Trabalho-4---AEDs-III/
 └── docs/
     ├── results.csv (gerado pelo testador)
     └── tp4 (executável compilado)
-```
-
-## Testador automático
-```bash
-# Entrar na pasta src
-cd src
-
-# Compilar o tp4 (main.c)
-make
-
-# Compilar o testador
-gcc -o testador testador.c
-
-# Executar o testador
-./testador
 ```

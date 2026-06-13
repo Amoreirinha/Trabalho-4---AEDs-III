@@ -4,8 +4,8 @@
  * Compilar: gcc -o testador testador.c
  * Executar: ./testador
  * 
- * Este programa varre todas as instâncias na pasta instances/,
- * executa o tp4 para cada uma e salva os resultados em docs/results.csv
+ * Este programa varre todas as instâncias na pasta ../instances/,
+ * executa o tp4 para cada uma e salva os resultados em ../docs/results.csv
  */
 
 #include <stdio.h>
@@ -30,11 +30,11 @@
 
 #define MAX_PATH 1024
 #define MAX_LINE 4096
-#define TP4_EXECUTABLE "./tp4"
-#define INSTANCES_DIR "../instances"
-#define RESULTS_DIR "../docs"
-#define RESULTS_FILE "docs/results.csv"
-#define TIMEOUT_SECONDS 300  // 5 minutos timeout por instância
+#define TP4_EXECUTABLE "./tp4"                    // Executável na mesma pasta
+#define INSTANCES_DIR "../instances"              // Instâncias um nível acima
+#define RESULTS_DIR "../docs"                     // Resultados um nível acima
+#define RESULTS_FILE "../docs/results.csv"
+#define TIMEOUT_SECONDS 300
 
 // ========================== ESTRUTURAS ==========================
 
@@ -66,9 +66,6 @@ void create_directory(const char *dir) {
 
 // Extrai informações do nome do arquivo
 void extract_instance_info(const char *filename, char *type, int *size) {
-    // Exemplo: knapsack_tiny_low_00001.txt
-    // Extrai tipo (tiny_low) e tamanho do nome (se disponível)
-    
     char basename[MAX_PATH];
     strcpy(basename, filename);
     
@@ -80,8 +77,6 @@ void extract_instance_info(const char *filename, char *type, int *size) {
     char *last_underscore = strrchr(basename, '_');
     if (last_underscore) {
         *last_underscore = '\0';
-        // Tenta extrair o tamanho do nome (se tiver número no tipo)
-        // Ex: tiny_low_50 -> extrai 50
         char *size_pos = strrchr(basename, '_');
         if (size_pos) {
             *size = atoi(size_pos + 1);
@@ -119,7 +114,6 @@ int execute_and_capture(const char *cmd, char *output, size_t output_size) {
 
 // Processa a saída do tp4 e preenche a estrutura TestResult
 void parse_output(const char *output, TestResult *result) {
-    // Inicializa com valores padrão
     result->sa_value = 0;
     result->sa_time = 0.0;
     result->sa_memory = 0;
@@ -127,13 +121,11 @@ void parse_output(const char *output, TestResult *result) {
     result->ga_time = 0.0;
     result->ga_memory = 0;
     
-    // Procura pelos padrões na saída
     char *line = strtok((char*)output, "\n");
     int sa_section = 0;
     int ga_section = 0;
     
     while (line) {
-        // Simulated Annealing
         if (strstr(line, "SIMULATED ANNEALING")) {
             sa_section = 1;
             ga_section = 0;
@@ -170,16 +162,13 @@ int run_tp4(const char *instance_path, TestResult *result) {
     char cmd[MAX_PATH * 2];
     char output[MAX_LINE * 10];
     
-    // Copiar caminho do arquivo
     strncpy(result->filename, instance_path, MAX_PATH - 1);
     result->filename[MAX_PATH - 1] = '\0';
     result->error = 0;
     result->error_msg[0] = '\0';
     
-    // Montar comando
     snprintf(cmd, sizeof(cmd), "%s \"%s\"", TP4_EXECUTABLE, instance_path);
     
-    // Executar e capturar saída
     int ret = execute_and_capture(cmd, output, sizeof(output));
     
     if (ret != 0) {
@@ -189,22 +178,18 @@ int run_tp4(const char *instance_path, TestResult *result) {
         return -1;
     }
     
-    // Verificar se houve timeout (opcional)
     if (strstr(output, "timeout") || strstr(output, "killed")) {
         result->error = 1;
         strcpy(result->error_msg, "Timeout ou processo morto");
         return -1;
     }
     
-    // Parse da saída
     parse_output(output, result);
-    
     return 0;
 }
 
 // ========================== PERCORRE DIRETÓRIOS ==========================
 
-// Verifica se um arquivo é uma instância (.txt)
 int is_instance_file(const char *filename) {
     const char *ext = strrchr(filename, '.');
     if (ext && strcmp(ext, ".txt") == 0) {
@@ -213,7 +198,6 @@ int is_instance_file(const char *filename) {
     return 0;
 }
 
-// Percorre recursivamente um diretório em busca de instâncias
 int scan_directory(const char *dir_path, TestResult **results, int *count, int max_results) {
     DIR *dir;
     struct dirent *entry;
@@ -228,7 +212,6 @@ int scan_directory(const char *dir_path, TestResult **results, int *count, int m
     }
     
     while ((entry = readdir(dir)) != NULL) {
-        // Pular . e ..
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
             continue;
         }
@@ -237,11 +220,9 @@ int scan_directory(const char *dir_path, TestResult **results, int *count, int m
         
         if (stat(full_path, &statbuf) == 0) {
             if (S_ISDIR(statbuf.st_mode)) {
-                // É diretório - recursão
                 local_count += scan_directory(full_path, results, count, max_results);
             } 
             else if (S_ISREG(statbuf.st_mode) && is_instance_file(entry->d_name)) {
-                // É arquivo de instância
                 if (*count < max_results) {
                     TestResult *result = &(*results)[*count];
                     strncpy(result->relative_path, full_path, MAX_PATH - 1);
@@ -282,7 +263,6 @@ void save_results_to_csv(TestResult *results, int count) {
         return;
     }
     
-    // Cabeçalho CSV
     fprintf(f, "Arquivo,Tipo,Tamanho,");
     fprintf(f, "SA_Valor,SA_Tempo(s),SA_Memoria(bytes),");
     fprintf(f, "GA_Valor,GA_Tempo(s),GA_Memoria(bytes),");
@@ -291,12 +271,10 @@ void save_results_to_csv(TestResult *results, int count) {
     for (int i = 0; i < count; i++) {
         TestResult *r = &results[i];
         
-        // Extrair informações do arquivo
         char instance_type[100];
         int instance_size;
         extract_instance_info(r->relative_path, instance_type, &instance_size);
         
-        // Determinar melhor algoritmo
         char melhor[20] = "Empate";
         if (!r->error) {
             if (r->sa_value > r->ga_value) strcpy(melhor, "SA");
@@ -393,7 +371,6 @@ int main(int argc, char *argv[]) {
     if (access(TP4_EXECUTABLE, F_OK) != 0) {
         printf("ERRO: Executável '%s' não encontrado!\n", TP4_EXECUTABLE);
         printf("Certifique-se de compilar o main.c primeiro:\n");
-        printf("  cd src\n");
         printf("  make\n");
         return 1;
     }
@@ -408,11 +385,11 @@ int main(int argc, char *argv[]) {
     if (access(INSTANCES_DIR, F_OK) != 0) {
         printf("ERRO: Diretório '%s' não encontrado!\n", INSTANCES_DIR);
         printf("Certifique-se de que o gerador de instâncias foi executado.\n");
+        printf("Execute na pasta instances: ./gerar_instancias 10\n");
         return 1;
     }
     
-    // Máximo de resultados (evitar estouro de memória)
-    int max_results = 50000;  // suficiente para 25 * 2000 cópias
+    int max_results = 50000;
     TestResult *results = (TestResult*)malloc(max_results * sizeof(TestResult));
     if (!results) {
         printf("ERRO: Não foi possível alocar memória para os resultados\n");
@@ -425,7 +402,6 @@ int main(int argc, char *argv[]) {
     
     clock_t start_time = clock();
     
-    // Escanear diretório instances
     scan_directory(INSTANCES_DIR, &results, &result_count, max_results);
     
     clock_t end_time = clock();
@@ -436,7 +412,6 @@ int main(int argc, char *argv[]) {
     printf("Total de instâncias processadas: %d\n", result_count);
     printf("========================================\n");
     
-    // Salvar resultados
     if (result_count > 0) {
         save_results_to_csv(results, result_count);
         print_summary(results, result_count);

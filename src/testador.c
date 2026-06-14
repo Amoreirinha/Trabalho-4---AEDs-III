@@ -6,6 +6,8 @@
  * 
  * Este programa varre todas as instâncias na pasta ../instances/,
  * executa o tp4 para cada uma e salva os resultados em ../docs/results.csv
+ * 
+ * MODIFICAÇÃO: Substituído SA por Greedy + Local Search (mais rápido)
  */
 
 #include <stdio.h>
@@ -43,9 +45,9 @@ typedef struct {
     char relative_path[MAX_PATH];
     char instance_type[100];
     int size;
-    int sa_value;
-    double sa_time;
-    size_t sa_memory;
+    int fast_value;          // Valor da heurística rápida (Greedy+LS)
+    double fast_time;        // Tempo da heurística rápida
+    size_t fast_memory;      // Memória da heurística rápida
     int ga_value;
     double ga_time;
     size_t ga_memory;
@@ -113,35 +115,37 @@ int execute_and_capture(const char *cmd, char *output, size_t output_size) {
 }
 
 // Processa a saída do tp4 e preenche a estrutura TestResult
+// MODIFICADO: Agora procura por "GREEDY + LOCAL SEARCH" em vez de "SIMULATED ANNEALING"
 void parse_output(const char *output, TestResult *result) {
-    result->sa_value = 0;
-    result->sa_time = 0.0;
-    result->sa_memory = 0;
+    result->fast_value = 0;
+    result->fast_time = 0.0;
+    result->fast_memory = 0;
     result->ga_value = 0;
     result->ga_time = 0.0;
     result->ga_memory = 0;
     
     char *line = strtok((char*)output, "\n");
-    int sa_section = 0;
+    int fast_section = 0;
     int ga_section = 0;
     
     while (line) {
-        if (strstr(line, "SIMULATED ANNEALING")) {
-            sa_section = 1;
+        // MODIFICADO: Procura pelo novo título da heurística rápida
+        if (strstr(line, "GREEDY + LOCAL SEARCH")) {
+            fast_section = 1;
             ga_section = 0;
         }
         else if (strstr(line, "ALGORITMO GENÉTICO")) {
-            sa_section = 0;
+            fast_section = 0;
             ga_section = 1;
         }
-        else if (strstr(line, "Valor encontrado:") && sa_section) {
-            sscanf(line, "Valor encontrado: %d", &result->sa_value);
+        else if (strstr(line, "Valor encontrado:") && fast_section) {
+            sscanf(line, "Valor encontrado: %d", &result->fast_value);
         }
-        else if (strstr(line, "Tempo de execução:") && sa_section) {
-            sscanf(line, "Tempo de execução: %lf segundos", &result->sa_time);
+        else if (strstr(line, "Tempo de execução:") && fast_section) {
+            sscanf(line, "Tempo de execução: %lf segundos", &result->fast_time);
         }
-        else if (strstr(line, "Memória utilizada") && sa_section) {
-            sscanf(line, "Memória utilizada (aproximada): %zu bytes", &result->sa_memory);
+        else if (strstr(line, "Memória utilizada") && fast_section) {
+            sscanf(line, "Memória utilizada (aproximada): %zu bytes", &result->fast_memory);
         }
         else if (strstr(line, "Valor encontrado:") && ga_section) {
             sscanf(line, "Valor encontrado: %d", &result->ga_value);
@@ -231,8 +235,9 @@ int scan_directory(const char *dir_path, TestResult **results, int *count, int m
                     printf("  [%d] Processando: %s\n", *count + 1, full_path);
                     
                     if (run_tp4(full_path, result) == 0) {
-                        printf("      SA: %d (%.3fs), GA: %d (%.3fs)\n", 
-                               result->sa_value, result->sa_time,
+                        // MODIFICADO: Agora imprime "Rápida" em vez de "SA"
+                        printf("      Rápida: %d (%.3fs), GA: %d (%.3fs)\n", 
+                               result->fast_value, result->fast_time,
                                result->ga_value, result->ga_time);
                     } else {
                         printf("      ERRO: %s\n", result->error_msg);
@@ -263,8 +268,9 @@ void save_results_to_csv(TestResult *results, int count) {
         return;
     }
     
+    // MODIFICADO: Atualizado cabeçalho do CSV (Rápida substitui SA)
     fprintf(f, "Arquivo,Tipo,Tamanho,");
-    fprintf(f, "SA_Valor,SA_Tempo(s),SA_Memoria(bytes),");
+    fprintf(f, "Rapida_Valor,Rapida_Tempo(s),Rapida_Memoria(bytes),");
     fprintf(f, "GA_Valor,GA_Tempo(s),GA_Memoria(bytes),");
     fprintf(f, "Melhor_Valor,Melhor_Algoritmo,Erro\n");
     
@@ -277,8 +283,8 @@ void save_results_to_csv(TestResult *results, int count) {
         
         char melhor[20] = "Empate";
         if (!r->error) {
-            if (r->sa_value > r->ga_value) strcpy(melhor, "SA");
-            else if (r->ga_value > r->sa_value) strcpy(melhor, "GA");
+            if (r->fast_value > r->ga_value) strcpy(melhor, "Rapida");
+            else if (r->ga_value > r->fast_value) strcpy(melhor, "GA");
             else strcpy(melhor, "Empate");
         } else {
             strcpy(melhor, "Erro");
@@ -291,7 +297,7 @@ void save_results_to_csv(TestResult *results, int count) {
         if (r->error) {
             fprintf(f, "0,0,0,0,0,0,\"%s\",\"%s\"\n", melhor, r->error_msg);
         } else {
-            fprintf(f, "%d,%.6f,%zu,", r->sa_value, r->sa_time, r->sa_memory);
+            fprintf(f, "%d,%.6f,%zu,", r->fast_value, r->fast_time, r->fast_memory);
             fprintf(f, "%d,%.6f,%zu,", r->ga_value, r->ga_time, r->ga_memory);
             fprintf(f, "\"%s\",", melhor);
             fprintf(f, "OK\n");
@@ -306,28 +312,28 @@ void save_results_to_csv(TestResult *results, int count) {
 
 void print_summary(TestResult *results, int count) {
     int success_count = 0;
-    int sa_better = 0, ga_better = 0, tie = 0;
-    double total_sa_time = 0, total_ga_time = 0;
-    int max_sa_value = 0, max_ga_value = 0;
-    char best_sa_instance[MAX_PATH] = "", best_ga_instance[MAX_PATH] = "";
+    int fast_better = 0, ga_better = 0, tie = 0;
+    double total_fast_time = 0, total_ga_time = 0;
+    int max_fast_value = 0, max_ga_value = 0;
+    char best_fast_instance[MAX_PATH] = "", best_ga_instance[MAX_PATH] = "";
     
     for (int i = 0; i < count; i++) {
         if (!results[i].error) {
             success_count++;
-            total_sa_time += results[i].sa_time;
+            total_fast_time += results[i].fast_time;
             total_ga_time += results[i].ga_time;
             
-            if (results[i].sa_value > max_sa_value) {
-                max_sa_value = results[i].sa_value;
-                strcpy(best_sa_instance, results[i].relative_path);
+            if (results[i].fast_value > max_fast_value) {
+                max_fast_value = results[i].fast_value;
+                strcpy(best_fast_instance, results[i].relative_path);
             }
             if (results[i].ga_value > max_ga_value) {
                 max_ga_value = results[i].ga_value;
                 strcpy(best_ga_instance, results[i].relative_path);
             }
             
-            if (results[i].sa_value > results[i].ga_value) sa_better++;
-            else if (results[i].ga_value > results[i].sa_value) ga_better++;
+            if (results[i].fast_value > results[i].ga_value) fast_better++;
+            else if (results[i].ga_value > results[i].fast_value) ga_better++;
             else tie++;
         }
     }
@@ -339,24 +345,25 @@ void print_summary(TestResult *results, int count) {
     printf("Execuções bem-sucedidas: %d\n", success_count);
     printf("Falhas: %d\n", count - success_count);
     printf("\n");
-    printf("Comparação SA vs GA:\n");
-    printf("  SA venceu: %d (%.1f%%)\n", sa_better, 
-           success_count > 0 ? 100.0 * sa_better / success_count : 0);
+    // MODIFICADO: Agora compara "Rápida" vs "GA"
+    printf("Comparação Rápida (Greedy+LS) vs GA:\n");
+    printf("  Rápida venceu: %d (%.1f%%)\n", fast_better, 
+           success_count > 0 ? 100.0 * fast_better / success_count : 0);
     printf("  GA venceu: %d (%.1f%%)\n", ga_better,
            success_count > 0 ? 100.0 * ga_better / success_count : 0);
     printf("  Empate: %d (%.1f%%)\n", tie,
            success_count > 0 ? 100.0 * tie / success_count : 0);
     printf("\n");
     printf("Tempo total:\n");
-    printf("  SA: %.2f segundos (média: %.3fs)\n", total_sa_time, 
-           success_count > 0 ? total_sa_time / success_count : 0);
+    printf("  Rápida (Greedy+LS): %.2f segundos (média: %.6fs)\n", total_fast_time, 
+           success_count > 0 ? total_fast_time / success_count : 0);
     printf("  GA: %.2f segundos (média: %.3fs)\n", total_ga_time,
            success_count > 0 ? total_ga_time / success_count : 0);
     printf("\n");
     printf("Melhor valor encontrado:\n");
-    printf("  SA: %d (em %s)\n", max_sa_value, best_sa_instance);
+    printf("  Rápida: %d (em %s)\n", max_fast_value, best_fast_instance);
     printf("  GA: %d (em %s)\n", max_ga_value, best_ga_instance);
-    printf("========================================\n");
+    printf("\n");
 }
 
 // ========================== FUNÇÃO PRINCIPAL ==========================
@@ -367,11 +374,15 @@ int main(int argc, char *argv[]) {
     printf("Trabalho Prático 4 - AEDS 3\n");
     printf("========================================\n\n");
     
+    printf("Heurísticas testadas:\n");
+    printf("  1. Rápida: Greedy + Busca Local (substituto do SA)\n");
+    printf("  2. Algoritmo Genético (GA)\n\n");
+    
     // Verificar se o executável tp4 existe
     if (access(TP4_EXECUTABLE, F_OK) != 0) {
         printf("ERRO: Executável '%s' não encontrado!\n", TP4_EXECUTABLE);
         printf("Certifique-se de compilar o main.c primeiro:\n");
-        printf("  make\n");
+        printf("  gcc -o tp4 main.c -lm\n");
         return 1;
     }
     

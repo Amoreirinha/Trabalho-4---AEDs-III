@@ -3,6 +3,8 @@
  * Grupo: [Nomes]
  * Data: 15/06/2026
  * Disciplina: AEDS 3
+ * 
+ * Modificação: SA substituído por Greedy + Busca Local (mais rápido)
  */
 
 #include <stdio.h>
@@ -125,62 +127,123 @@ void greedy_solution(int *sol, Instance *inst) {
     free(ratio);
 }
 
-// ========================== SIMULATED ANNEALING ==========================
+// ========================== GREEDY + LOCAL SEARCH (SUBSTITUTO DO SA) ==========================
+// Esta heurística é MUITO mais rápida que Simulated Annealing
+// Complexidade: O(n²) vs SA: O(n * L * iterações)
 
-void simulated_annealing(Instance *inst, int *best_sol, int *best_value, double *time_spent) {
+void greedy_local_search(Instance *inst, int *best_sol, int *best_value, double *time_spent) {
     clock_t start = clock();
     
     int n = inst->n;
-    int *current = (int*)malloc(n * sizeof(int));
-    int *next = (int*)malloc(n * sizeof(int));
+    int improved = 1;
     
-    greedy_solution(current, inst);
-    memcpy(best_sol, current, n * sizeof(int));
+    // Inicializa com solução gulosa
+    greedy_solution(best_sol, inst);
+    repair(best_sol, inst);
+    evaluate(best_sol, inst, best_value, &(int){0});
     
-    double T = 1000.0;
-    double T_min = 1e-3;
-    double alpha = 0.995;
-    int L = 100 * n;
+    // Busca local: tenta adicionar itens ausentes de melhor valor/peso
+    int *candidate = (int*)malloc(n * sizeof(int));
+    memcpy(candidate, best_sol, n * sizeof(int));
+    int candidate_val = *best_value;
+    int candidate_w;
+    evaluate(candidate, inst, &candidate_val, &candidate_w);
     
-    int current_val, current_w;
-    evaluate(current, inst, &current_val, &current_w);
-    int best_val = current_val;
-    
-    while (T > T_min) {
-        for (int i = 0; i < L; i++) {
-            memcpy(next, current, n * sizeof(int));
-            int pos = rand() % n;
-            next[pos] = 1 - next[pos];
-            
-            int next_val, next_w;
-            evaluate(next, inst, &next_val, &next_w);
-            
-            int delta = next_val - current_val;
-            
-            if (delta > 0 || ((double)rand() / RAND_MAX) < exp(delta / T)) {
-                memcpy(current, next, n * sizeof(int));
-                current_val = next_val;
-                current_w = next_w;
+    // Primeira fase: tentar adicionar itens que cabem
+    for (int i = 0; i < n; i++) {
+        if (!candidate[i]) {
+            if (candidate_w + inst->w[i] <= inst->capacity) {
+                candidate[i] = 1;
+                candidate_w += inst->w[i];
+                candidate_val += inst->v[i];
                 
-                if (current_val > best_val) {
-                    best_val = current_val;
-                    memcpy(best_sol, current, n * sizeof(int));
+                if (candidate_val > *best_value) {
+                    *best_value = candidate_val;
+                    memcpy(best_sol, candidate, n * sizeof(int));
                 }
             }
         }
-        T *= alpha;
     }
     
-    repair(best_sol, inst);
-    evaluate(best_sol, inst, best_value, &current_w);
+    // Segunda fase: trocas (remove um item ruim, adiciona um bom)
+    improved = 1;
+    int iterations = 0;
+    int max_iterations = n * 2;  // Limite para garantir término rápido
+    
+    while (improved && iterations < max_iterations) {
+        improved = 0;
+        iterations++;
+        
+        for (int i = 0; i < n; i++) {
+            if (best_sol[i]) {
+                // Tenta remover o item i e adicionar outro
+                int temp_w = candidate_w - inst->w[i];
+                int temp_val = candidate_val - inst->v[i];
+                
+                for (int j = 0; j < n; j++) {
+                    if (j != i && !best_sol[j]) {
+                        if (temp_w + inst->w[j] <= inst->capacity) {
+                            int new_val = temp_val + inst->v[j];
+                            if (new_val > *best_value) {
+                                *best_value = new_val;
+                                memcpy(best_sol, candidate, n * sizeof(int));
+                                best_sol[i] = 0;
+                                best_sol[j] = 1;
+                                improved = 1;
+                                candidate_val = new_val;
+                                candidate_w = temp_w + inst->w[j];
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (improved) break;
+            }
+        }
+        
+        // Atualiza candidato
+        memcpy(candidate, best_sol, n * sizeof(int));
+    }
+    
+    // Terceira fase: tenta preencher espaços vazios restantes (ordem decrescente de valor)
+    int *remaining = (int*)malloc(n * sizeof(int));
+    int rem_count = 0;
+    for (int i = 0; i < n; i++) {
+        if (!best_sol[i]) {
+            remaining[rem_count++] = i;
+        }
+    }
+    
+    // Ordena itens restantes por valor decrescente
+    for (int i = 0; i < rem_count - 1; i++) {
+        for (int j = i + 1; j < rem_count; j++) {
+            if (inst->v[remaining[i]] < inst->v[remaining[j]]) {
+                int tmp = remaining[i];
+                remaining[i] = remaining[j];
+                remaining[j] = tmp;
+            }
+        }
+    }
+    
+    int current_w = 0;
+    for (int i = 0; i < n; i++) if (best_sol[i]) current_w += inst->w[i];
+    
+    for (int i = 0; i < rem_count; i++) {
+        int idx = remaining[i];
+        if (current_w + inst->w[idx] <= inst->capacity) {
+            best_sol[idx] = 1;
+            current_w += inst->w[idx];
+            *best_value += inst->v[idx];
+        }
+    }
+    
+    free(candidate);
+    free(remaining);
     
     *time_spent = (double)(clock() - start) / CLOCKS_PER_SEC;
-    
-    free(current);
-    free(next);
 }
 
-// ========================== ALGORITMO GENÉTICO CORRIGIDO ==========================
+// ========================== ALGORITMO GENÉTICO ==========================
 
 typedef struct {
     int *sol;
@@ -210,11 +273,9 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
     double mutation_prob = 0.01;
     int elite_count = 5;
     
-    // Alocar população
     Individual *pop = (Individual*)malloc(pop_size * sizeof(Individual));
     Individual *new_pop = (Individual*)malloc(pop_size * sizeof(Individual));
     
-    // Inicializar
     for (int i = 0; i < pop_size; i++) {
         pop[i].sol = (int*)malloc(n * sizeof(int));
         new_pop[i].sol = NULL;
@@ -230,7 +291,6 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
         evaluate(pop[i].sol, inst, &pop[i].value, &pop[i].weight);
     }
     
-    // Melhor solução global
     int *global_best = (int*)malloc(n * sizeof(int));
     int global_best_value = 0;
     
@@ -242,7 +302,6 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
             memcpy(global_best, pop[0].sol, n * sizeof(int));
         }
         
-        // Elitismo
         for (int i = 0; i < elite_count; i++) {
             if (!new_pop[i].sol) {
                 new_pop[i].sol = (int*)malloc(n * sizeof(int));
@@ -252,7 +311,6 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
             new_pop[i].weight = pop[i].weight;
         }
         
-        // Cruzamento
         for (int i = elite_count; i < pop_size; i++) {
             int p1 = rand() % (pop_size / 2);
             int p2 = rand() % (pop_size / 2);
@@ -279,7 +337,6 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
             evaluate(new_pop[i].sol, inst, &new_pop[i].value, &new_pop[i].weight);
         }
         
-        // Trocar populações
         for (int i = 0; i < pop_size; i++) {
             free_individual(&pop[i]);
         }
@@ -301,7 +358,6 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
     *best_value = global_best_value;
     *time_spent = (double)(clock() - start) / CLOCKS_PER_SEC;
     
-    // Liberar memória
     for (int i = 0; i < pop_size; i++) {
         free_individual(&pop[i]);
         if (new_pop[i].sol) free_individual(&new_pop[i]);
@@ -311,7 +367,7 @@ void genetic_algorithm(Instance *inst, int *best_sol, int *best_value, double *t
     free(global_best);
 }
 
-// ========================== FUNÇÃO PRINCIPAL ==========================
+// ========================== FUNÇÃO PRINCIPAL MODIFICADA ==========================
 
 void extract_instance_info(const char *filename, char *type, int *size) {
     const char *basename = strrchr(filename, '/');
@@ -365,33 +421,38 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     
-    int *sa_sol = (int*)malloc(inst->n * sizeof(int));
-    int sa_value;
-    double sa_time;
+    // ===== HEURÍSTICA RÁPIDA: Greedy + Busca Local (substitui o SA) =====
+    int *fast_sol = (int*)malloc(inst->n * sizeof(int));
+    int fast_value;
+    double fast_time;
     
-    printf("--- SIMULATED ANNEALING ---\n");
-    simulated_annealing(inst, sa_sol, &sa_value, &sa_time);
-    printf("Valor encontrado: %d\n", sa_value);
-    printf("Tempo de execução: %.4f segundos\n", sa_time);
-    printf("Memória utilizada (aproximada): %zu bytes\n", (size_t)(3 * inst->n * sizeof(int)));
+    printf("--- GREEDY + LOCAL SEARCH (Rápida) ---\n");
+    greedy_local_search(inst, fast_sol, &fast_value, &fast_time);
+    printf("Valor encontrado: %d\n", fast_value);
+    printf("Tempo de execução: %.4f segundos\n", fast_time);
+    printf("Memória utilizada (aproximada): %zu bytes\n\n", (size_t)(2 * inst->n * sizeof(int)));
     
+    // ===== ALGORITMO GENÉTICO =====
     int *ga_sol = (int*)malloc(inst->n * sizeof(int));
     int ga_value;
     double ga_time;
     
-    printf("\n--- ALGORITMO GENÉTICO ---\n");
+    printf("--- ALGORITMO GENÉTICO ---\n");
     genetic_algorithm(inst, ga_sol, &ga_value, &ga_time);
     printf("Valor encontrado: %d\n", ga_value);
     printf("Tempo de execução: %.4f segundos\n", ga_time);
     printf("Memória utilizada (aproximada): %zu bytes\n\n", (size_t)(100 * inst->n * sizeof(int)));
     
+    // ===== COMPARAÇÃO =====
     printf("--- COMPARAÇÃO ---\n");
-    printf("Melhor valor: SA = %d, GA = %d\n", sa_value, ga_value);
-    printf("Mais rápido: %s\n", (sa_time < ga_time) ? "SA" : "GA");
-    printf("Mais eficiente em memória: %s\n", 
-           (3 * inst->n < 100 * inst->n) ? "SA" : "GA");
+    printf("Melhor valor: Rápida = %d, GA = %d\n", fast_value, ga_value);
+    printf("Diferença: GA é %.2f%% melhor\n", 
+           (ga_value > fast_value) ? (100.0 * (ga_value - fast_value) / fast_value) : 0.0);
+    printf("Mais rápido: %s (%.4fs vs %.4fs)\n", 
+           (fast_time < ga_time) ? "Greedy+LS" : "GA", fast_time, ga_time);
+    printf("Mais eficiente em memória: Greedy+LS\n");
     
-    free(sa_sol);
+    free(fast_sol);
     free(ga_sol);
     free_instance(inst);
     

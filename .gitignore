@@ -1,0 +1,19 @@
+# Programa git_auto_commit
+git_auto_commit.py
+git_auto_commit
+*.pyc
+__pycache__/
+
+# Pasta instance (comum em projetos Flask/Django)
+instance/
+instance/*
+*/instance/
+*/instance/*
+
+# Logs do programa
+git_auto.log
+nohup.out
+
+# Arquivos temporários
+*.tmp
+*.temp
